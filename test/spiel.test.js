@@ -225,3 +225,119 @@ test('Host: Rauswurf schließt die Verbindung', () => {
   assert.equal(v.letzter('raus').t, 'raus');
   assert.equal(host.z.spieler.length, 1);
 });
+
+// --- Sammelmodus -----------------------------------------------------------
+
+function sammelParty() {
+  const z = party(['Finn', 'Anna', 'Ben']);
+  spiel.einstellen(z, { sammeln: true, anzahl: 3, mitgeliefert: false });
+  spiel.sammelnStarten(z);
+  return z;
+}
+
+const wer = (text) => ({ typ: 'vote', text });
+
+test('Sammeln: genau N Fragen, erst dann fertig', () => {
+  const z = sammelParty();
+  spiel.sammelFrage(z, 'p1', wer('Wer würde am ehesten Pizza frühstücken?'));
+  assert.throws(() => spiel.sammelFertig(z, 'p1', true), /Erst 3/);
+  spiel.sammelFrage(z, 'p1', wer('Wer würde am ehesten tanzen?'));
+  spiel.sammelFrage(z, 'p1', { typ: 'estimate', text: 'Wie viele Kerzen?', antwort: 18 });
+  assert.throws(() => spiel.sammelFrage(z, 'p1', wer('Noch eine?')), /schon 3/);
+  spiel.sammelFertig(z, 'p1', true);
+  assert.throws(() => spiel.sammelWeg(z, 'p1', 's-p1-1'), /fertig/);
+  spiel.sammelFertig(z, 'p1', false);
+  spiel.sammelWeg(z, 'p1', 's-p1-1');
+  assert.equal(z.sammlung.p1.fragen.length, 2);
+});
+
+test('Sammeln: Namen aus der Runde sind verboten, ähnliche Wörter nicht', () => {
+  const z = sammelParty();
+  assert.throws(() => spiel.sammelFrage(z, 'p1', wer('Wie oft war Finn schon betrunken?')), /Keine Namen/);
+  assert.throws(() => spiel.sammelFrage(z, 'p1', wer('Würde ANNA das tun?')), /Keine Namen/);
+  spiel.sammelFrage(z, 'p1', wer('Wer mag Bananen am liebsten?')); // "Anna" steckt nur im Wort
+  assert.throws(() => spiel.sammelFrage(z, 'p1', {
+    typ: 'ordering', text: 'Wer ist älter?', reihenfolge: ['Ben', 'Oma', 'Opa'],
+  }), /Keine Namen/);
+});
+
+test('Sammeln: Pflichtfrage wählen und wieder abwählen', () => {
+  const z = sammelParty();
+  const f = spiel.sammelFrage(z, 'p1', wer('Wer würde am ehesten tanzen?'));
+  spiel.sammelPflicht(z, 'p1', f.id);
+  assert.equal(z.sammlung.p1.pflicht, f.id);
+  spiel.sammelPflicht(z, 'p1', f.id);
+  assert.equal(z.sammlung.p1.pflicht, null);
+});
+
+test('Sammeln: Sicht zeigt nur eigene Fragen, von anderen nur den Stand', () => {
+  const z = sammelParty();
+  spiel.sammelFrage(z, 'p1', wer('Geheime Frage vom Handy?'));
+  const sicht = spiel.sichtFuer(z, 'p2', 0);
+  assert.equal(sicht.sammlung.meine.fragen.length, 0);
+  assert.equal(JSON.stringify(sicht).includes('Geheime'), false);
+  assert.equal(sicht.sammlung.stand.find((s) => s.id === 'p1').anzahl, 1);
+});
+
+test('Sammeln: Alle Pflichtfragen kommen dran, auch bei wenigen Runden', () => {
+  for (let saat = 1; saat <= 30; saat++) {
+    const z = sammelParty();
+    for (const id of ['h', 'p1', 'p2']) {
+      for (let i = 0; i < 3; i++) spiel.sammelFrage(z, id, wer(`Frage ${i} von ${id.toUpperCase()}X?`));
+      spiel.sammelPflicht(z, id, z.sammlung[id].fragen[2].id);
+    }
+    spiel.einstellen(z, { runden: 3 });
+    let zustand = saat;
+    const zufall = () => { zustand = (zustand * 16807) % 2147483647; return zustand / 2147483647; };
+    spiel.starten(z, spiel.gesammelteFragen(z), 0, zufall);
+    const gespielt = [];
+    while (z.phase !== 'ende') {
+      gespielt.push(z.runde.frageId);
+      spiel.auswerten(z);
+      spiel.naechsteRunde(z, spiel.gesammelteFragen(z), 0, zufall);
+    }
+    for (const id of ['h', 'p1', 'p2']) assert.ok(gespielt.includes(z.sammlung[id].pflicht), `Saat ${saat}`);
+  }
+});
+
+test('Sammeln: Mehr Pflichtfragen als Runden erhöht die Rundenzahl', () => {
+  const z = sammelParty();
+  for (const id of ['h', 'p1', 'p2']) {
+    const f = spiel.sammelFrage(z, id, wer(`Frage von ${id}X?`));
+    spiel.sammelPflicht(z, id, f.id);
+  }
+  spiel.einstellen(z, { runden: 3 });
+  z.einstellungen.runden = 2; // wie eine alte, kleinere Einstellung
+  spiel.starten(z, spiel.gesammelteFragen(z), 0);
+  assert.equal(z.einstellungen.runden, 3);
+  assert.match(z.hinweis, /Pflichtfragen/);
+});
+
+test('Sammeln: Autor einer Schätzfrage setzt aus', () => {
+  const z = sammelParty();
+  spiel.sammelFrage(z, 'p1', { typ: 'estimate', text: 'Wie viele Kerzen?', antwort: 18 });
+  spiel.starten(z, spiel.gesammelteFragen(z), 0);
+  assert.equal(z.runde.aussetzen, 'p1');
+  assert.deepEqual(z.runde.teilnehmer, ['h', 'p2']);
+  assert.throws(() => spiel.antworten(z, 'p1', 18, 1), /eigene Frage/);
+  spiel.antworten(z, 'h', 10, 1);
+  spiel.antworten(z, 'p2', 17, 1);
+  assert.equal(z.phase, 'auswertung');
+  assert.equal(z.runde.ergebnis.trinken.includes('p1'), false);
+});
+
+test('Host: Sammeln über die Verbindung', () => {
+  const { host } = sitzung();
+  const v = new FalscheVerbindung();
+  host.verbunden(v);
+  host.nachricht(v, { t: 'hallo', id: 'p1', name: 'Anna' });
+  host.aktion('einstellen', { sammeln: true, anzahl: 3 });
+  host.aktion('sammelnStarten');
+  host.nachricht(v, { t: 'sammeln', art: 'frage', wert: { typ: 'vote', text: 'Wer würde am ehesten tanzen?' } });
+  assert.equal(v.letzter('gespeichert').t, 'gespeichert');
+  assert.equal(v.letzter('zustand').z.sammlung.meine.fragen.length, 1);
+  host.nachricht(v, { t: 'sammeln', art: 'fertig', wert: true });
+  assert.match(v.letzter('fehler').text, /Erst 3/);
+  host.aktion('sammeln', 'frage', { typ: 'vote', text: 'Wer würde am ehesten singen?' });
+  assert.equal(host.z.sammlung.h.fragen.length, 1);
+});

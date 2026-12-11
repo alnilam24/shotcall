@@ -27,9 +27,20 @@ export class HostSitzung {
   }
 
   fragen() {
-    return this.z.einstellungen.mitgeliefert
-      ? [...this.mitgeliefert, ...this.eigeneFragen]
-      : [...this.eigeneFragen];
+    return [
+      ...(this.z.einstellungen.mitgeliefert ? this.mitgeliefert : []),
+      ...this.eigeneFragen,
+      ...spiel.gesammelteFragen(this.z),
+    ];
+  }
+
+  // Sammelmodus: eigene Fragen schreiben, löschen, Pflichtfrage wählen, fertig melden.
+  sammeln(spielerId, art, wert) {
+    if (art === 'frage') spiel.sammelFrage(this.z, spielerId, wert);
+    else if (art === 'weg') spiel.sammelWeg(this.z, spielerId, wert);
+    else if (art === 'pflicht') spiel.sammelPflicht(this.z, spielerId, wert);
+    else if (art === 'fertig') spiel.sammelFertig(this.z, spielerId, wert);
+    else throw new spiel.SpielFehler('Unbekannte Aktion.');
   }
 
   // --- Verbindungen -------------------------------------------------------
@@ -65,6 +76,11 @@ export class HostSitzung {
       if (n.t === 'antwort') {
         if (n.runde !== this.z.runde?.nr) throw new spiel.SpielFehler('Diese Runde ist schon vorbei.');
         spiel.antworten(this.z, info.spielerId, n.wert, this.jetzt());
+        return this.geaendert();
+      }
+      if (n.t === 'sammeln') {
+        this.sammeln(info.spielerId, n.art, n.wert);
+        if (n.art === 'frage') verbindung.senden({ t: 'gespeichert' });
         return this.geaendert();
       }
       if (n.t === 'frage') {
@@ -128,6 +144,8 @@ export class HostSitzung {
       case 'weiter': spiel.naechsteRunde(this.z, this.fragen(), jetzt, this.zufall); break;
       case 'auswerten': if (this.z.phase === 'frage') spiel.auswerten(this.z); break;
       case 'beenden': spiel.beenden(this.z); break;
+      case 'sammelnStarten': spiel.sammelnStarten(this.z); break;
+      case 'sammeln': this.sammeln(this.z.hostId, args[0], args[1]); break;
       case 'lobby': spiel.zurLobby(this.z); break;
       case 'einstellen': spiel.einstellen(this.z, args[0]); break;
       case 'antworten': spiel.antworten(this.z, this.z.hostId, args[0], jetzt); break;

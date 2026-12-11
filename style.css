@@ -232,3 +232,17 @@ li.weg .punkt { background: var(--leise); }
   position: fixed; inset: 0; background: #0b0810e6; display: grid; place-items: center; z-index: 10; padding: 16px;
 }
 .ueberlagerung-inhalt { text-align: center; max-width: 420px; width: 100%; overflow-wrap: anywhere; }
+
+/* Sammelmodus */
+.regel { background: #3a2a14; border: 1px solid #6b4d1f; border-radius: 12px; padding: 10px 12px; }
+.fortschritt { height: 10px; background: var(--flaeche-2); border-radius: 999px; overflow: hidden; margin-top: 12px; }
+.fortschritt div { height: 100%; background: linear-gradient(90deg, var(--gelb), var(--pink)); transition: width .3s; }
+.eingerueckt { margin-left: 30px; max-width: 200px; }
+.fragenliste .nr { color: var(--leise); width: 1.6em; flex: none; }
+.fragenliste .pille { margin-bottom: 4px; }
+.fragenliste li.ist-pflicht { background: #2f2540; border-radius: 10px; }
+.pin { font-size: 1.1rem; background: none; border: none; padding: 4px 6px; cursor: pointer; filter: grayscale(1); opacity: .45; }
+.pin.an { filter: none; opacity: 1; }
+.pille.pflicht { color: var(--gelb); }
+.runden-kopf { gap: 6px; flex-wrap: wrap; }
+.runden-kopf .klein { margin-left: auto; }

@@ -29,6 +29,20 @@ Der Host legt unter **Fragen** eigene Fragen an und kann sie löschen; Mitspiele
 Lobby Fragen einreichen. Eigene Fragen bleiben auf dem Host-Handy gespeichert, auch für die
 nächste Party. 100 Fragen sind mitgeliefert (`js/fragen.js`), abschaltbar.
 
+## Modus „Jeder schreibt eigene Fragen“
+
+In der Lobby den Haken **Jeder schreibt vorher eigene Fragen** setzen und die Anzahl wählen
+(Standard 10). Dann schreibt jeder auf seinem Handy seine Fragen:
+
+- Die Fragen dürfen **nicht gezielt auf eine Person** zugeschnitten sein. Namen von Leuten aus
+  der Runde lehnt die App ab.
+- Am Ende sieht jeder eine Übersicht seiner Fragen, kann noch löschen und **eine Frage als
+  Pflichtfrage 📌** markieren. Pflichtfragen kommen garantiert dran (reichen die Runden nicht,
+  erhöht die App die Rundenzahl).
+- Wer eine Schätz- oder Sortierfrage geschrieben hat, setzt in dieser Runde aus (ab 3 Spielern).
+- Der Host sieht, wer fertig ist, und startet dann. Mitgelieferte Fragen lassen sich dazumischen
+  oder abschalten.
+
 ## Was passiert, wenn …
 
 - **ein Spieler das Handy sperrt oder neu lädt:** Er verbindet sich von selbst wieder und behält

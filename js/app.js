@@ -192,6 +192,7 @@ function partySeite() {
   if (ui.seite === 'fragen') return kopf + fragenSeite();
   const inhalt = {
     lobby: lobbySeite,
+    sammeln: sammelSeite,
     frage: frageSeite,
     auswertung: auswertungSeite,
     ende: endeSeite,
@@ -261,9 +262,13 @@ function lobbySeite() {
       <div class="haken-gruppe">${typen}</div>
       <label class="haken"><input type="checkbox" data-einstellung="mitgeliefert" ${e.mitgeliefert ? 'checked' : ''}>
         Mitgelieferte Fragen verwenden (${MITGELIEFERT.length})</label>
+      <label class="haken"><input type="checkbox" data-einstellung="sammeln" ${e.sammeln ? 'checked' : ''}>
+        Jeder schreibt vorher eigene Fragen</label>
+      ${e.sammeln ? `<label class="eingerueckt">Fragen pro Person
+        <input type="number" min="3" max="20" value="${e.anzahl}" data-einstellung="anzahl"></label>` : ''}
       <p class="klein">Eigene Fragen: ${host?.eigeneFragen.length ?? 0} – unter „Fragen“ oben rechts.</p>
-      <button class="knopf haupt" data-aktion="starten" ${online < 2 ? 'disabled' : ''}>
-        ${online < 2 ? 'Warte auf Mitspieler …' : 'Spiel starten'}</button>
+      <button class="knopf haupt" data-aktion="${e.sammeln ? 'sammeln-starten' : 'starten'}" ${online < 2 ? 'disabled' : ''}>
+        ${online < 2 ? 'Warte auf Mitspieler …' : e.sammeln ? `Fragen schreiben lassen (je ${e.anzahl})` : 'Spiel starten'}</button>
     </section>`;
 }
 
@@ -271,6 +276,7 @@ function rundenKopf() {
   const s = ui.sicht;
   return `<div class="runden-kopf">
     <span class="pille typ-${s.runde.typ}">${esc(spiel.TYP_NAMEN[s.runde.typ])}</span>
+    ${s.runde.pflicht ? '<span class="pille pflicht">📌 Pflichtfrage</span>' : ''}
     <span class="klein">Runde ${s.rundeNr} von ${s.einstellungen.runden}</span>
   </div>`;
 }
@@ -311,6 +317,10 @@ function frageSeite() {
         <button class="wahl-knopf" data-aktion="ordnung-dazu" data-wert="${esc(b)}">${esc(b)}</button>`).join('')}</div>
       <button class="knopf haupt" data-aktion="sortieren" ${!fertig || abgegeben ? 'disabled' : ''}>
         ${abgegeben ? 'Abgegeben ✓' : 'Reihenfolge abgeben'}</button>`;
+  }
+
+  if (r.aussetzen === meineId) {
+    eingabe = '<p class="karte mitte">Das ist deine eigene Frage – du kennst die Lösung und setzt diese Runde aus. 😉</p>';
   }
 
   return `${rundenKopf()}
@@ -386,8 +396,7 @@ function endeSeite() {
       : '<p class="klein mitte">Der Host kann ein neues Spiel starten.</p>'}`;
 }
 
-function fragenSeite() {
-  const istHost = ui.rolle === 'host';
+function formular({ titel, knopf, aktion, zurueck = false }) {
   const typ = ui.eingaben.ftyp || 'vote';
   const typWahl = spiel.TYPEN.map((t) => `
     <button class="pille-knopf ${typ === t ? 'an' : ''}" data-aktion="ftyp" data-wert="${t}">${esc(spiel.TYP_NAMEN[t])}</button>`).join('');
@@ -408,6 +417,21 @@ function fragenSeite() {
     zusatz = `<label class="haken"><input type="checkbox" id="fstrafe" data-feld-haken ${ui.eingaben.fstrafe === false ? '' : 'checked'}>
       Der Spieler trinkt dabei selbst (zählt als Strafe)</label>`;
   }
+  return `
+    <section class="karte">
+      <h2>${titel}</h2>
+      <div class="pillen">${typWahl}</div>
+      <p class="klein">${esc(hilfe)}</p>
+      <label for="ftext">Text</label>
+      ${feld('ftext', { platzhalter: typ === 'event' ? '{name} …' : 'Deine Frage', max: 200 })}
+      ${zusatz}
+      <button class="knopf haupt" data-aktion="${aktion}">${knopf}</button>
+      ${zurueck ? '<button class="knopf leise" data-aktion="seite" data-wert="spiel">Zurück</button>' : ''}
+    </section>`;
+}
+
+function fragenSeite() {
+  const istHost = ui.rolle === 'host';
   const liste = istHost ? `
     <section class="karte"><h2>Eigene Fragen (${host.eigeneFragen.length})</h2>
       ${host.eigeneFragen.length ? `<ul class="fragenliste">${host.eigeneFragen.map((f) => `
@@ -419,17 +443,72 @@ function fragenSeite() {
         : '<p class="klein">Noch keine. Mitspieler können auch von ihrem Handy aus Fragen einreichen.</p>'}
       <p class="klein">Eigene Fragen bleiben auf diesem Handy gespeichert, auch für die nächste Party.</p>
     </section>` : '';
-  return `
+  return formular({
+    titel: istHost ? 'Frage hinzufügen' : 'Frage einreichen',
+    knopf: istHost ? 'Speichern' : 'An den Host senden',
+    aktion: 'frage-speichern',
+    zurueck: !istHost,
+  }) + liste;
+}
+
+function frageKurz(f) {
+  return `${esc(f.text)}${f.typ === 'estimate' ? ` <small>→ ${zahlFormat(f.antwort)}</small>` : ''}
+    ${f.typ === 'ordering' ? ` <small>→ ${esc(f.reihenfolge.join(' · '))}</small>` : ''}`;
+}
+
+function sammelSeite() {
+  const s = ui.sicht;
+  const istHost = ui.rolle === 'host';
+  const { meine, stand } = s.sammlung;
+  const anzahl = s.einstellungen.anzahl;
+  const voll = meine.fragen.length >= anzahl;
+  const regeln = `
+    <section class="karte regeln">
+      <h2>Deine ${anzahl} Fragen</h2>
+      <p>Schreib ${anzahl} eigene Fragen für das Spiel. Wichtig:</p>
+      <p class="regel">⚠️ Die Fragen dürfen <b>nicht gezielt auf eine Person</b> zugeschnitten sein –
+        keine Namen, keine Insider gegen jemanden, niemanden bloßstellen.
+        Jede Frage muss für alle in der Runde funktionieren.</p>
+      <p class="klein">Bei „Wer würde eher …?“ stimmen alle ab – die Frage selbst bleibt allgemein.
+        Bei deinen eigenen Schätz- und Sortierfragen setzt du aus, du kennst ja die Lösung.</p>
+      <div class="fortschritt"><div style="width:${(100 * meine.fragen.length) / anzahl}%"></div></div>
+      <p class="mitte"><b>${meine.fragen.length} von ${anzahl}</b> geschrieben</p>
+    </section>`;
+  const uebersicht = meine.fragen.length ? `
     <section class="karte">
-      <h2>${istHost ? 'Frage hinzufügen' : 'Frage einreichen'}</h2>
-      <div class="pillen">${typWahl}</div>
-      <p class="klein">${esc(hilfe)}</p>
-      <label for="ftext">Text</label>
-      ${feld('ftext', { platzhalter: typ === 'event' ? '{name} …' : 'Deine Frage', max: 200 })}
-      ${zusatz}
-      <button class="knopf haupt" data-aktion="frage-speichern">${istHost ? 'Speichern' : 'An den Host senden'}</button>
-      ${istHost ? '' : '<button class="knopf leise" data-aktion="seite" data-wert="spiel">Zurück</button>'}
-    </section>${liste}`;
+      <h2>Übersicht</h2>
+      ${voll && !meine.fertig ? '<p>Tippe auf 📌, um <b>eine</b> Frage zur Pflichtfrage zu machen – die kommt garantiert dran.</p>' : ''}
+      <ul class="fragenliste">${meine.fragen.map((f, i) => `
+        <li class="${meine.pflicht === f.id ? 'ist-pflicht' : ''}">
+          <span class="nr">${i + 1}.</span>
+          <span><span class="pille typ-${f.typ}">${esc(spiel.TYP_NAMEN[f.typ])}</span><br>${frageKurz(f)}</span>
+          ${meine.fertig ? (meine.pflicht === f.id ? '<span class="pin an">📌</span>' : '') : `
+            <button class="pin ${meine.pflicht === f.id ? 'an' : ''}" data-aktion="sammel-pflicht" data-wert="${esc(f.id)}"
+              aria-label="Als Pflichtfrage markieren" title="Pflichtfrage">📌</button>
+            <button class="x" data-aktion="sammel-weg" data-wert="${esc(f.id)}" aria-label="Löschen">×</button>`}
+        </li>`).join('')}</ul>
+      ${meine.pflicht ? '<p class="klein">📌 = deine Pflichtfrage.</p>' : voll ? '<p class="klein">Noch keine Pflichtfrage gewählt (freiwillig).</p>' : ''}
+      ${meine.fertig
+        ? '<p class="mitte"><b>Fertig ✓</b> – warte auf die anderen.</p><button class="knopf leise" data-aktion="sammel-fertig" data-wert="0">Doch noch ändern</button>'
+        : `<button class="knopf haupt" data-aktion="sammel-fertig" data-wert="1" ${voll ? '' : 'disabled'}>
+            ${voll ? 'Fertig' : `Noch ${anzahl - meine.fragen.length} Fragen`}</button>`}
+    </section>` : '';
+  const schreiben = voll ? '' : formular({ titel: `Frage ${meine.fragen.length + 1}`, knopf: 'Frage speichern', aktion: 'sammel-speichern' });
+  const fertigZahl = stand.filter((p) => p.fertig).length;
+  const standKarte = `
+    <section class="karte">
+      <h2>Stand (${fertigZahl} von ${stand.length} fertig)</h2>
+      <ul class="spielerliste">${stand.map((p) => {
+        const sp = s.spieler.find((x) => x.id === p.id);
+        return spielerZeile(sp, { rechts: `<span class="werte">${p.fertig ? '✓ fertig' : `${p.anzahl}/${anzahl}`}</span>` });
+      }).join('')}</ul>
+      ${istHost ? `
+        <div class="reihe"><label>Runden im Spiel <input type="number" min="3" max="200" value="${s.einstellungen.runden}" data-einstellung="runden"></label></div>
+        <button class="knopf haupt" data-aktion="starten" ${fertigZahl ? '' : 'disabled'}>
+          ${fertigZahl === stand.length ? 'Spiel starten' : 'Trotzdem starten'}</button>
+        <button class="knopf leise" data-aktion="lobby">Abbrechen (zurück zur Lobby)</button>` : ''}
+    </section>`;
+  return regeln + schreiben + uebersicht + standKarte;
 }
 
 function zeitAnzeigen() {
@@ -522,9 +601,21 @@ function partyErstellen() {
 function hostAktion(name, ...args) {
   try {
     host.aktion(name, ...args);
+    return true;
   } catch (fehler) {
     melden(fehlerText(fehler), 'fehler');
+    return false;
   }
+}
+
+// Sammelmodus: Host rechnet direkt, Spieler schicken es.
+function sammeln(art, wert) {
+  if (ui.rolle === 'host') return hostAktion('sammeln', art, wert);
+  if (!netz?.senden({ t: 'sammeln', art, wert })) {
+    melden('Keine Verbindung zum Host – bitte gleich nochmal.', 'fehler');
+    return false;
+  }
+  return null; // Ergebnis kommt als Nachricht
 }
 
 // --- Spieler ----------------------------------------------------------------
@@ -553,6 +644,11 @@ function beitreten(code) {
       if (m.t === 'zustand') sichtSetzen(m.z);
       else if (m.t === 'fehler') melden(m.text, 'fehler');
       else if (m.t === 'info') melden(m.text);
+      else if (m.t === 'gespeichert') {
+        editorLeeren();
+        zeichnen();
+        melden('Frage gespeichert.');
+      }
       else if (m.t === 'raus') {
         partyVerlassen();
         melden('Der Host hat dich aus der Party entfernt.', 'fehler');
@@ -615,7 +711,7 @@ app.addEventListener('change', (ereignis) => {
   if (!el.dataset.einstellung || ui.rolle !== 'host') return;
   const art = el.dataset.einstellung;
   if (art === 'typ') hostAktion('einstellen', { typen: { [el.dataset.wert]: el.checked } });
-  else if (art === 'mitgeliefert') hostAktion('einstellen', { mitgeliefert: el.checked });
+  else if (art === 'mitgeliefert' || art === 'sammeln') hostAktion('einstellen', { [art]: el.checked });
   else hostAktion('einstellen', { [art]: el.value });
 });
 
@@ -654,7 +750,33 @@ function klick(aktion, wert) {
     case 'seite':
       ui.seite = wert;
       return zeichnen();
-    case 'starten': return hostAktion('starten');
+    case 'starten': {
+      const stand = ui.sicht?.sammlung?.stand;
+      if (stand && stand.some((p) => !p.fertig)
+        && !confirm('Noch nicht alle sind fertig. Trotzdem starten? Ihre bisherigen Fragen kommen mit ins Spiel.')) return;
+      return hostAktion('starten');
+    }
+    case 'sammeln-starten': return hostAktion('sammelnStarten');
+    case 'sammel-speichern': {
+      let frage;
+      try {
+        frage = frageAusEingaben();
+      } catch (fehler) {
+        return melden(fehlerText(fehler), 'fehler');
+      }
+      if (sammeln('frage', frage) === true) {
+        editorLeeren();
+        zeichnen();
+        melden('Frage gespeichert.');
+      }
+      return;
+    }
+    case 'sammel-weg': return sammeln('weg', wert);
+    case 'sammel-pflicht': return sammeln('pflicht', wert);
+    case 'sammel-fertig':
+      sammeln('fertig', wert === '1');
+      window.scrollTo({ top: 0 });
+      return;
     case 'weiter': return hostAktion('weiter');
     case 'auswerten': return hostAktion('auswerten');
     case 'beenden':
