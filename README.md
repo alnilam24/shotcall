@@ -27,7 +27,7 @@ Am Ende gibt es zwei Ranglisten: Trinkkönig*in (🍺) und Schlaumeier*in (⭐).
 
 Der Host legt unter **Fragen** eigene Fragen an und kann sie löschen; Mitspieler können in der
 Lobby Fragen einreichen. Eigene Fragen bleiben auf dem Host-Handy gespeichert, auch für die
-nächste Party. 100 Fragen sind mitgeliefert (`js/fragen.js`), abschaltbar.
+nächste Party. Rund 80 Fragen sind mitgeliefert (`js/fragen.js`), abschaltbar.
 
 ## Modus „Jeder schreibt eigene Fragen“
 

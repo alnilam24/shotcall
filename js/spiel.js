@@ -10,6 +10,9 @@ export const TYP_NAMEN = {
   event: 'Ereignis',
 };
 
+// Wie oft ein Typ drankommt (relativ). Wissensrunden sind nur die Würze.
+export const TYP_GEWICHT = { vote: 5, event: 2.5, estimate: 1.5, ordering: 1 };
+
 export const MAX_SPIELER = 20;
 export const NAME_MAX = 20;
 // Kulanz für Antworten, die kurz nach Ablauf beim Host ankommen.
@@ -290,10 +293,12 @@ export function naechsteRunde(z, fragen, jetzt, zufall = Math.random) {
   if (pflichtOffen.length && pflichtOffen.length >= z.einstellungen.runden - z.rundeNr) {
     frage = pflichtOffen[Math.floor(zufall() * pflichtOffen.length)];
   } else {
-    // Erst den Typ würfeln, dann die Frage: so bleibt die Mischung ausgewogen,
-    // auch wenn es von einem Typ viel mehr Fragen gibt.
+    // Erst den Typ nach Gewicht würfeln, dann die Frage: so bleibt die Mischung
+    // gleich, egal wie viele Fragen es von einem Typ gibt.
     const typen = [...new Set(pool.map((f) => f.typ))];
-    const zufallsTyp = typen[Math.floor(zufall() * typen.length)];
+    const summe = typen.reduce((s, t) => s + TYP_GEWICHT[t], 0);
+    let wurf = zufall() * summe;
+    const zufallsTyp = typen.find((t) => (wurf -= TYP_GEWICHT[t]) < 0) ?? typen.at(-1);
     const auswahl = pool.filter((f) => f.typ === zufallsTyp);
     frage = auswahl[Math.floor(zufall() * auswahl.length)];
   }

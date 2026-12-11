@@ -341,3 +341,15 @@ test('Host: Sammeln über die Verbindung', () => {
   host.aktion('sammeln', 'frage', { typ: 'vote', text: 'Wer würde am ehesten singen?' });
   assert.equal(host.z.sammlung.h.fragen.length, 1);
 });
+
+test('Typen kommen nach Gewicht: vor allem Wer-würde-eher, wenig Wissen', () => {
+  const fragen = MITGELIEFERT;
+  const zaehler = { vote: 0, event: 0, estimate: 0, ordering: 0 };
+  for (let i = 0; i < 400; i++) {
+    const z = party();
+    spiel.starten(z, fragen, 0);
+    zaehler[z.runde.typ] += 1;
+  }
+  assert.ok(zaehler.vote > zaehler.event && zaehler.event > zaehler.ordering, JSON.stringify(zaehler));
+  assert.ok(zaehler.estimate + zaehler.ordering < 0.35 * 400, JSON.stringify(zaehler));
+});
